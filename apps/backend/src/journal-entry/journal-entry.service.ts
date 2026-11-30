@@ -6,6 +6,7 @@ import { JournalEntryLlmService } from './journal-entry-llm.service';
 import { JournalEntryCacheService } from './journal-entry-cache.service';
 import { LedgerRowService } from './ledger-row.service';
 import { LedgerWriterService } from './ledger-writer.service';
+import { compoundJournalSchema } from './compound-journal';
 import { formatLedgerDate } from './ledger-date';
 import { readSplit, stripSplitMarker } from './journal-entry.constants';
 
@@ -23,6 +24,11 @@ export class JournalEntryService {
   ) {}
 
   async createJournalEntry(transaction: Transaction): Promise<void> {
+    if (transaction.compoundJournal !== null && transaction.compoundJournal !== undefined) {
+      await this.writeCompoundJournal(transaction);
+      return;
+    }
+
     const amount = Number(transaction.amount);
     const isVes = transaction.currency === 'VES';
 
@@ -139,6 +145,37 @@ export class JournalEntryService {
     this.logger.log(`Inserting journal entry at ${range}`);
     await this.ledgerWriter.writeEntry(range, rows);
     this.logger.log(`Journal entry inserted for transaction ${transaction.id}`);
+  }
+
+  private async writeCompoundJournal(transaction: Transaction): Promise<void> {
+    const { lines } = compoundJournalSchema.parse(transaction.compoundJournal);
+    const nextRow = await this.ledgerRowService.getNextRow();
+    const rows = lines.map((line, index) => {
+      const debit = line.side === 'Debit';
+      const marketExpense = line.account === 'Gastos mercado';
+      return [
+        index === 0 ? formatLedgerDate(transaction.date) : '',
+        index === 0 ? transaction.description ?? '' : '',
+        debit ? line.account : '',
+        debit ? '' : line.account,
+        debit ? line.usdCents / 100 : '',
+        debit ? '' : line.usdCents / 100,
+        marketExpense ? 'Comida' : '',
+        marketExpense ? 'Mercado' : '',
+        '',
+        '',
+      ];
+    });
+    await this.ledgerWriter.writeEntry(`Libro!B${nextRow}:K${nextRow + rows.length - 1}`, rows);
+  }
+
+  async createEstherReconciliationEntry(amount: number): Promise<void> {
+    const nextRow = await this.ledgerRowService.getNextRow();
+    const creditRow = nextRow + 1;
+    await this.ledgerWriter.writeEntry(`Libro!B${nextRow}:K${creditRow}`, [
+      [formatLedgerDate(new Date()), 'Esther reconciliation', 'Por pagar Esther', '', `=G${creditRow}`, '', '', '', '', ''],
+      ['', '', '', 'Por cobrar Esther', '', amount, '', '', '', ''],
+    ]);
   }
 
   async createExchangeJournalEntry(sumFormula: string, wavg: number): Promise<void> {

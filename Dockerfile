@@ -29,7 +29,7 @@ RUN DIRECT_DATABASE_URL="postgresql://build:build@localhost:5432/build" \
 FROM node:22-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    openssl ca-certificates tini \
+    openssl ca-certificates tini fonts-dejavu-core \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

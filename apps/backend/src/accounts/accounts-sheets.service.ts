@@ -56,6 +56,18 @@ export class AccountsSheetsService {
     return balance;
   }
 
+  async getEstherBalances(): Promise<{ receivable: number; payable: number }> {
+    const [row] = (await this.sheetsRepository.getSheetValues(
+      'Libro!E2:F2',
+      'UNFORMATTED_VALUE',
+    )) ?? [];
+    const [receivable, payable] = row ?? [];
+    if (![receivable, payable].every((value) => Number.isFinite(value) && value >= 0)) {
+      throw new Error('Invalid Esther balances in Libro!E2:F2');
+    }
+    return { receivable, payable };
+  }
+
   async getBinanceStablecoinBalance(): Promise<number> {
     try {
       return await this.getCellBalance(this.BINANCE_STABLECOIN_BALANCE_CELL, 'USD');

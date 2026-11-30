@@ -26,6 +26,7 @@ model Transaction {
   isEstimate     Boolean              @default(false) @map("is_estimate")
   /// The sentence the entry was recalled from, kept so the figure can be traced back.
   sourceNote     String?              @map("source_note")
+  compoundJournal Json?               @map("compound_journal")
   journalEntries JournalEntry[]
 
   @@map("transactions")

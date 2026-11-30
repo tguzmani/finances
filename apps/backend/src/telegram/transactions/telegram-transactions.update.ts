@@ -21,6 +21,7 @@ import { TelegramManualTransactionUpdate } from './telegram-manual-transaction.u
 import { TelegramAccountsUpdate } from '../accounts/telegram-accounts.update';
 import { TelegramSettingsUpdate } from '../settings/telegram-settings.update';
 import { TelegramConvertUpdate } from '../exchanges/convert/telegram-convert.update';
+import { TelegramMarketUpdate } from '../market/telegram-market.update';
 import { TelegramTransferUpdate } from '../transfers/telegram-transfer.update';
 import { TelegramPagoMovilUpdate } from '../pago-movil/telegram-pago-movil.update';
 import { TelegramReconcileUpdate } from '../reconcile/telegram-reconcile.update';
@@ -58,6 +59,7 @@ export class TelegramTransactionsUpdate {
     private readonly sheetUpdateService: SheetUpdateService,
     private readonly exchangeRateService: ExchangeRateService,
     private readonly b2Storage: B2StorageService,
+    private readonly marketUpdate: TelegramMarketUpdate,
     private readonly transferUpdate: TelegramTransferUpdate,
     private readonly pagoMovilUpdate: TelegramPagoMovilUpdate,
     private readonly googleSheetConfigService: GoogleSheetConfigService,
@@ -672,6 +674,11 @@ export class TelegramTransactionsUpdate {
     // Settings flow - delegate to settings handler
     if (ctx.session.settingsWaitingForSheetId) {
       await this.settingsUpdate.handleSheetIdInput(ctx);
+      return;
+    }
+
+    if (ctx.session.marketToken || ctx.session.marketWaiting) {
+      await this.marketUpdate.handleTextInput(ctx, ctx.message.text);
       return;
     }
 
@@ -2000,7 +2007,7 @@ export class TelegramTransactionsUpdate {
       const keyboardRows: any[][] = [
         [{ text: 'Copy Date', copy_text: { text: dateFormatted } } as any],
         [{ text: 'Copy Description', copy_text: { text: transaction.description || 'No description' } } as any],
-        [{ text: `${usdAmount} USD`, copy_text: { text: excelFormula } } as any],
+        ...(transaction.compoundJournal ? [] : [[{ text: `${usdAmount} USD`, copy_text: { text: excelFormula } } as any]]),
         [actionButton, { text: '📒 Journal Entry', callback_data: `journal_entry_${transaction.id}` }],
       ];
 
@@ -2168,7 +2175,7 @@ export class TelegramTransactionsUpdate {
         return;
       }
 
-      await this.journalEntryService.createJournalEntry(transaction);
+      await this.baseHandler.withTyping(ctx, () => this.journalEntryService.createJournalEntry(transaction));
       await ctx.answerCbQuery('✅ Journal entry inserted in Sheets');
     } catch (error) {
       this.logger.error(`Error generating journal entry: ${error.message}`);

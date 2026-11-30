@@ -26,6 +26,8 @@ export class JournalEntryCacheService {
   ) {}
 
   async classifyAndCache(transaction: Transaction): Promise<void> {
+    if (transaction.compoundJournal) return;
+
     if (!transaction.description) {
       this.logger.debug(`Skipping classification for transaction ${transaction.id} (no description)`);
       return;

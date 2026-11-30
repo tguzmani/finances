@@ -67,6 +67,9 @@ import { TelegramBugsNotifier } from './bugs/telegram-bugs.notifier';
 import { TelegramBookkeepingUpdate } from './bookkeeping/telegram-bookkeeping.update';
 import { TelegramBookkeepingService } from './bookkeeping/telegram-bookkeeping.service';
 import { TelegramBookkeepingPresenter } from './bookkeeping/telegram-bookkeeping.presenter';
+import { TelegramMarketUpdate } from './market/telegram-market.update';
+import { TelegramMarketService } from './market/telegram-market.service';
+import { TelegramMarketPresenter } from './market/telegram-market.presenter';
 import * as https from 'https';
 
 @Module({
@@ -130,6 +133,9 @@ import * as https from 'https';
   ],
   providers: [
     TelegramUpdate,
+    TelegramMarketUpdate,
+    TelegramMarketService,
+    TelegramMarketPresenter,
     TelegramService,
     TelegramBookkeepingUpdate,
     TelegramBookkeepingService,

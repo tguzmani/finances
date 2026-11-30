@@ -1,3 +1,5 @@
+import type { MarketDraft } from './market/telegram-market.service';
+import type { EstherBalances } from './accounts/telegram-accounts.service';
 import { Context } from 'telegraf';
 import { PaymentMethod } from '../transactions/transaction.types';
 import { PagoMovilData } from '../transactions/ocr/parsers/pago-movil-llm-parser.service';
@@ -13,6 +15,9 @@ export interface BotCommand {
 }
 
 export interface ReviewSession {
+  marketWaiting?: boolean;
+  marketToken?: string;
+  marketDraft?: MarketDraft;
   reviewType?: 'transactions' | 'exchanges';
   currentTransactionId?: number;
   currentExchangeId?: number;
@@ -75,6 +80,7 @@ export interface ReviewSession {
   notificationTransactionId?: number;
   // Banesco balance update flow
   waitingForBanescoAmount?: boolean;
+  estherReconciliation?: { token: string; balances: EstherBalances };
   // Settings flow
   settingsWaitingForSheetId?: boolean;
   // Convert flow
@@ -117,6 +123,7 @@ export interface SessionContext extends Context {
 }
 
 export const BOT_COMMANDS: BotCommand[] = [
+  { command: 'market', description: 'Split groceries with Esther' },
   { command: 'start', description: 'Start the bot' },
   { command: 'status', description: 'View finance summary' },
   { command: 'accounts', description: 'View account balances' },
