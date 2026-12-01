@@ -20,11 +20,14 @@ export class GoogleSheetConfigService {
     return this.findByDate(new Date());
   }
 
-  async getCurrentSheetId(): Promise<string | undefined> {
-    const latest = await this.prisma.googleSheetConfig.findFirst({
+  async findLatest() {
+    return this.prisma.googleSheetConfig.findFirst({
       orderBy: { endDate: 'desc' },
     });
-    return latest?.googleSheetId;
+  }
+
+  async getCurrentSheetId(): Promise<string | undefined> {
+    return (await this.findLatest())?.googleSheetId;
   }
 
   async createConfig(googleSheetId: string, startDate: Date, endDate: Date, name: string) {

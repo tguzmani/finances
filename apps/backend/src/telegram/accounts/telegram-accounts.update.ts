@@ -1,15 +1,21 @@
+import { TelegramBaseHandler } from '../telegram-base.handler';
 import { Update, Ctx, Command, Action } from 'nestjs-telegraf';
 import { Markup } from 'telegraf';
 import { UseGuards, Logger } from '@nestjs/common';
 import { TelegramAuthGuard } from '../guards/telegram-auth.guard';
 import { SessionContext } from '../telegram.types';
 import { TelegramAccountsService } from './telegram-accounts.service';
+import { MonthlyPaymentsService } from './monthly-payments.service';
 
 @Update()
 export class TelegramAccountsUpdate {
   private readonly logger = new Logger(TelegramAccountsUpdate.name);
 
-  constructor(private readonly accountsService: TelegramAccountsService) {}
+  constructor(
+    private readonly accountsService: TelegramAccountsService,
+    private readonly baseHandler: TelegramBaseHandler,
+    private readonly monthlyPayments: MonthlyPaymentsService,
+  ) {}
 
   @Command('accounts')
   @UseGuards(TelegramAuthGuard)
@@ -20,6 +26,7 @@ export class TelegramAccountsUpdate {
       const keyboard = Markup.inlineKeyboard([
         [Markup.button.callback('💰 Balances', 'accounts_balances')],
         [Markup.button.callback('Update Banesco', 'accounts_update_banesco')],
+        [Markup.button.callback('Record BofA card payment', 'accounts_record_card')],
       ]);
 
       await ctx.reply('<b>Accounts</b>\n\nSelect an option:', {
@@ -29,6 +36,23 @@ export class TelegramAccountsUpdate {
     } catch (error) {
       this.logger.error(`Error in /accounts command: ${error.message}`);
       await ctx.reply('Error loading accounts menu. Please try again.');
+    }
+  }
+
+  @Action('accounts_record_card')
+  @UseGuards(TelegramAuthGuard)
+  async handleCardPayment(@Ctx() ctx: SessionContext) {
+    await ctx.answerCbQuery();
+    await this.baseHandler.removeButtons(ctx);
+
+    try {
+      const message = await this.baseHandler.withTyping(ctx, () =>
+        this.monthlyPayments.recordCardPayment(),
+      );
+      await ctx.reply(message);
+    } catch (error) {
+      this.logger.error(`Could not record monthly payment: ${error.message}`);
+      await ctx.reply('Could not confirm the ledger write. Check the monthly sheet before trying again.');
     }
   }
 

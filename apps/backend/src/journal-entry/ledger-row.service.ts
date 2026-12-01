@@ -19,8 +19,10 @@ export class LedgerRowService {
    * The first match wins: the template sits above the entries the bot appends,
    * so a later entry repeating the text cannot steal the target.
    */
-  async findRowByDescription(sheet: string, description: string): Promise<number | null> {
-    const values = await this.sheetsRepository.getSheetValues(`${sheet}!C1:C60`);
+  async findRowByDescription(sheet: string, description: string, spreadsheetId?: string): Promise<number | null> {
+    const values = await this.sheetsRepository.getSheetValues(
+      `${sheet}!C1:C60`, undefined, spreadsheetId,
+    );
     if (!values) return null;
 
     const wanted = fold(description);

@@ -45,6 +45,7 @@ import { TelegramSettingsUpdate } from './settings/telegram-settings.update';
 import { TelegramSettingsService } from './settings/telegram-settings.service';
 import { TelegramTransferUpdate } from './transfers/telegram-transfer.update';
 import { TelegramTransferService } from './transfers/telegram-transfer.service';
+import { MonthlyPaymentsService } from './accounts/monthly-payments.service';
 import { TransferExtractionService } from './transfers/transfer-extraction.service';
 import { TelegramReconcileUpdate } from './reconcile/telegram-reconcile.update';
 import { TelegramReconcileService } from './reconcile/telegram-reconcile.service';
@@ -175,6 +176,7 @@ import * as https from 'https';
     TelegramSettingsService,
     TelegramTransferUpdate,
     TelegramTransferService,
+    MonthlyPaymentsService,
     TransferExtractionService,
     TelegramReconcileUpdate,
     TelegramReconcileService,

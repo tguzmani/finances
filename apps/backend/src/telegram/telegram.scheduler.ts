@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { InjectBot } from 'nestjs-telegraf';
 import { Telegraf } from 'telegraf';
 import { OpenRouterService } from '../common/open-router.service';
+import { MonthlyPaymentsService } from './accounts/monthly-payments.service';
 
 @Injectable()
 export class TelegramScheduler {
@@ -12,11 +13,22 @@ export class TelegramScheduler {
   constructor(
     @InjectBot() private readonly bot: Telegraf,
     private readonly openRouterService: OpenRouterService,
+    private readonly monthlyPayments: MonthlyPaymentsService,
   ) {
     this.chatId = process.env.TELEGRAM_ALLOWED_USERS?.split(',')[0] || '';
 
     if (!this.chatId) {
       this.logger.warn('No TELEGRAM_ALLOWED_USERS configured - scheduled messages will not be sent');
+    }
+  }
+
+  @Cron('0 23 * * *', { timeZone: 'America/Caracas', waitForCompletion: true })
+  async recordMonthlyEvo25() {
+    try {
+      const result = await this.monthlyPayments.recordEvo25AtMonthEnd(new Date());
+      if (result) this.logger.log(result);
+    } catch (error) {
+      this.logger.error(`Could not record monthly EVO25 payment: ${error.message}`);
     }
   }
 

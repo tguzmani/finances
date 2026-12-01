@@ -68,10 +68,13 @@ export class SheetsRepository {
     return this.googleSheetConfigService.getCurrentSheetId();
   }
 
-  async getSheetValues(range: string, valueRenderOption?: 'FORMATTED_VALUE' | 'UNFORMATTED_VALUE' | 'FORMULA') {
-    const spreadsheetId = await this.getSpreadsheetId();
+  async getSheetValues(
+    range: string,
+    valueRenderOption?: 'FORMATTED_VALUE' | 'UNFORMATTED_VALUE' | 'FORMULA',
+    spreadsheetId?: string,
+  ) {
     const res = await this.sheets.spreadsheets.values.get({
-      spreadsheetId,
+      spreadsheetId: spreadsheetId ?? await this.getSpreadsheetId(),
       range,
       valueRenderOption,
     });
@@ -79,16 +82,25 @@ export class SheetsRepository {
     return res.data.values;
   }
 
-  async updateSheetValues(range: string, values: any[][]) {
-    const spreadsheetId = await this.getSpreadsheetId();
+  async updateSheetValues(range: string, values: any[][], spreadsheetId?: string) {
     const res = await this.sheets.spreadsheets.values.update({
-      spreadsheetId,
+      spreadsheetId: spreadsheetId ?? await this.getSpreadsheetId(),
       range,
       valueInputOption: 'USER_ENTERED',
       requestBody: { values },
     });
 
     return res.data;
+  }
+
+  async updateSheetRanges(
+    spreadsheetId: string,
+    data: sheets_v4.Schema$ValueRange[],
+  ): Promise<void> {
+    await this.sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId,
+      requestBody: { valueInputOption: 'USER_ENTERED', data },
+    });
   }
 
   /**
