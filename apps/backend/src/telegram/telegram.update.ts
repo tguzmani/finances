@@ -17,6 +17,7 @@ import { TelegramBookkeepingUpdate } from './bookkeeping/telegram-bookkeeping.up
 import { TelegramBugsUpdate } from './bugs/telegram-bugs.update';
 import { TelegramEquityUpdate } from './equity/telegram-equity.update';
 import { TelegramSettingsUpdate } from './settings/telegram-settings.update';
+import { TelegramMarketUpdate } from './market/telegram-market.update';
 import { TelegramTransferUpdate } from './transfers/telegram-transfer.update';
 import { TelegramPagoMovilUpdate } from './pago-movil/telegram-pago-movil.update';
 import { TelegramReconcileUpdate } from './reconcile/telegram-reconcile.update';
@@ -38,6 +39,7 @@ export class TelegramUpdate {
     private readonly convertUpdate: TelegramConvertUpdate,
     private readonly equityUpdate: TelegramEquityUpdate,
     private readonly settingsUpdate: TelegramSettingsUpdate,
+    private readonly marketUpdate: TelegramMarketUpdate,
     private readonly transferUpdate: TelegramTransferUpdate,
     private readonly pagoMovilUpdate: TelegramPagoMovilUpdate,
     private readonly reconcileUpdate: TelegramReconcileUpdate,
@@ -79,6 +81,7 @@ export class TelegramUpdate {
       '/reconcile - Send a statement screenshot and see what is missing\n' +
       '/register - Register reviewed items\n' +
       '/add_transaction - Add a transaction with the wizard (or just describe it in any message)\n' +
+      '/market - Split groceries with Esther and record a compound entry\n' +
       '/transfer - Register a transfer between accounts (describe it in one message)\n' +
       '/pago_movil - Parse Pago Móvil payment data\n' +
       '/done - Close the day once the ledger is up to date (saves every balance)\n' +
@@ -160,6 +163,12 @@ export class TelegramUpdate {
   @UseGuards(TelegramAuthGuard)
   async handleSettings(@Ctx() ctx: SessionContext) {
     await this.settingsUpdate.handleSettings(ctx);
+  }
+
+  @Command('market')
+  @UseGuards(TelegramAuthGuard)
+  async handleMarket(@Ctx() ctx: SessionContext) {
+    await this.marketUpdate.handleMarket(ctx);
   }
 
   @Command('transfer')

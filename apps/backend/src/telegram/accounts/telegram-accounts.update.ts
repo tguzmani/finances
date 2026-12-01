@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { TelegramBaseHandler } from '../telegram-base.handler';
 import { Update, Ctx, Command, Action } from 'nestjs-telegraf';
 import { Markup } from 'telegraf';
@@ -26,6 +27,7 @@ export class TelegramAccountsUpdate {
       const keyboard = Markup.inlineKeyboard([
         [Markup.button.callback('💰 Balances', 'accounts_balances')],
         [Markup.button.callback('Update Banesco', 'accounts_update_banesco')],
+        [Markup.button.callback('Reconcile Esther', 'accounts_reconcile_esther')],
         [Markup.button.callback('Record BofA card payment', 'accounts_record_card')],
       ]);
 
@@ -80,6 +82,66 @@ export class TelegramAccountsUpdate {
     } catch (error) {
       this.logger.error(`Error fetching balances: ${error.message}`);
       await ctx.reply('Error fetching balances. Please try again.');
+    }
+  }
+
+  @Action('accounts_reconcile_esther')
+  @UseGuards(TelegramAuthGuard)
+  async handleEstherPreview(@Ctx() ctx: SessionContext) {
+    await ctx.answerCbQuery();
+    delete ctx.session.estherReconciliation;
+
+    try {
+      const preview = await this.baseHandler.withTyping(ctx, () =>
+        this.accountsService.previewEstherReconciliation(),
+      );
+      if (!preview.canConfirm) {
+        await ctx.reply(preview.message, { parse_mode: 'HTML' });
+        return;
+      }
+
+      const token = randomUUID();
+      await ctx.reply(preview.message, {
+        parse_mode: 'HTML',
+        ...Markup.inlineKeyboard([
+          Markup.button.callback('Confirm', `esther_confirm_${token}`),
+          Markup.button.callback('Cancel', `esther_cancel_${token}`),
+        ]),
+      });
+      ctx.session.estherReconciliation = { token, balances: preview.balances };
+    } catch (error) {
+      this.logger.error(`Error previewing Esther reconciliation: ${error.message}`);
+      await ctx.reply('Error loading Esther’s balances. Please try again.');
+    }
+  }
+
+  @Action(/^esther_(confirm|cancel)_([a-f0-9-]+)$/)
+  @UseGuards(TelegramAuthGuard)
+  async handleEstherDecision(@Ctx() ctx: SessionContext & { match: RegExpExecArray }) {
+    const [, decision, token] = ctx.match ?? [];
+    const preview = ctx.session.estherReconciliation;
+    if (!preview || preview.token !== token) {
+      await ctx.answerCbQuery('This preview has expired. Open /accounts for a new one.');
+      return;
+    }
+
+    delete ctx.session.estherReconciliation;
+    await ctx.answerCbQuery();
+    await this.baseHandler.removeButtons(ctx);
+
+    if (decision === 'cancel') {
+      await ctx.reply('Esther reconciliation canceled.');
+      return;
+    }
+
+    try {
+      const message = await this.baseHandler.withTyping(ctx, () =>
+        this.accountsService.reconcileEsther(preview.balances),
+      );
+      await ctx.reply(message, { parse_mode: 'HTML' });
+    } catch (error) {
+      this.logger.error(`Error recording Esther reconciliation: ${error.message}`);
+      await ctx.reply('Could not confirm the ledger write. Open /accounts to check Esther’s balances.');
     }
   }
 

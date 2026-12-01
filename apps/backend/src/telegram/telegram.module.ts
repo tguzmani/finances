@@ -42,6 +42,7 @@ import { TelegramExpensesPresenter } from './expenses/telegram-expenses.presente
 import { CommonModule } from '../common/common.module';
 import { GoogleSheetConfigModule } from '../google-sheet-config/google-sheet-config.module';
 import { TelegramSettingsUpdate } from './settings/telegram-settings.update';
+import { MonthEndCloseService } from './settings/month-end-close.service';
 import { TelegramSettingsService } from './settings/telegram-settings.service';
 import { TelegramTransferUpdate } from './transfers/telegram-transfer.update';
 import { TelegramTransferService } from './transfers/telegram-transfer.service';
@@ -68,6 +69,9 @@ import { TelegramBugsNotifier } from './bugs/telegram-bugs.notifier';
 import { TelegramBookkeepingUpdate } from './bookkeeping/telegram-bookkeeping.update';
 import { TelegramBookkeepingService } from './bookkeeping/telegram-bookkeeping.service';
 import { TelegramBookkeepingPresenter } from './bookkeeping/telegram-bookkeeping.presenter';
+import { TelegramMarketUpdate } from './market/telegram-market.update';
+import { TelegramMarketService } from './market/telegram-market.service';
+import { TelegramMarketPresenter } from './market/telegram-market.presenter';
 import * as https from 'https';
 
 @Module({
@@ -131,6 +135,9 @@ import * as https from 'https';
   ],
   providers: [
     TelegramUpdate,
+    TelegramMarketUpdate,
+    TelegramMarketService,
+    TelegramMarketPresenter,
     TelegramService,
     TelegramBookkeepingUpdate,
     TelegramBookkeepingService,
@@ -173,6 +180,7 @@ import * as https from 'https';
     TelegramEquityPresenter,
     TelegramEquityScheduler,
     TelegramSettingsUpdate,
+    MonthEndCloseService,
     TelegramSettingsService,
     TelegramTransferUpdate,
     TelegramTransferService,

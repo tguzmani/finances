@@ -26,6 +26,10 @@ export class GoogleSheetConfigService {
     });
   }
 
+  async findBySheetId(googleSheetId: string) {
+    return this.prisma.googleSheetConfig.findFirst({ where: { googleSheetId } });
+  }
+
   async getCurrentSheetId(): Promise<string | undefined> {
     return (await this.findLatest())?.googleSheetId;
   }

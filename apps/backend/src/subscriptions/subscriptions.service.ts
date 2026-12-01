@@ -6,12 +6,16 @@ import { SubscriptionMatchService } from './subscription-match.service';
 export interface SubscriptionRecord {
   name: string;
   amount: number;
-  /** True when the service was not in the catalog and a row was added for it. */
-  added: boolean;
 }
 
-/** Subscriptions bill against the card, so nothing else can be one. */
-const SUBSCRIPTION_PLATFORM = 'BANK_OF_AMERICA';
+export function canStoreSubscription(transaction: Transaction): boolean {
+  return transaction.platform === 'BANK_OF_AMERICA'
+    && transaction.method === 'CREDIT_CARD'
+    && transaction.type === 'EXPENSE'
+    && transaction.currency === 'USD'
+    && Number(transaction.amount) > 0
+    && Boolean(transaction.description?.trim());
+}
 
 @Injectable()
 export class SubscriptionsService {
@@ -34,43 +38,60 @@ export class SubscriptionsService {
    * ordinary expense flow.
    */
   async tryRecordCharge(transaction: Transaction): Promise<SubscriptionRecord | null> {
-    if (transaction.platform !== SUBSCRIPTION_PLATFORM) return null;
-    if (transaction.type !== 'EXPENSE') return null;
-    if (!transaction.description) return null;
-    if (transaction.currency !== 'USD') return null;
+    if (!canStoreSubscription(transaction)) return null;
+
+    // An eShop receipt can identify the store without naming the product.
+    // Ignore that descriptor even if an old catalog row uses the store name.
+    if (/^nintendo(?:\s+(?:eshop|of america))?$/i.test(transaction.description.trim())) return null;
 
     const amount = Number(transaction.amount);
-    const catalog = await this.sheets.getCatalog();
+    const catalog = (await this.sheets.getCatalog()).filter((row) => row.active);
+    if (catalog.length === 0) return null;
 
-    const { row, newName } = await this.matcher.match(
+    const row = await this.matcher.match(
       transaction.description,
       amount,
       transaction.date,
       catalog,
     );
+    if (!row) return null;
 
-    if (row) {
-      if (row.charged !== null) {
-        this.logger.warn(
-          `"${row.name}" already shows ${row.charged} charged this month, skipping ${amount}`,
-        );
-        return null;
-      }
-
-      await this.sheets.recordCharge(row.row, amount, transaction.date);
-      return { name: row.name, amount, added: false };
+    if (row.charged !== null) {
+      this.logger.warn(
+        `"${row.name}" already shows ${row.charged} charged this month, skipping ${amount}`,
+      );
+      return null;
     }
 
-    if (!newName) return null;
+    await this.sheets.recordCharge(row.row, amount, transaction.date);
+    return { name: row.name, amount };
+  }
+
+  async storeConfirmedCharge(transaction: Transaction): Promise<SubscriptionRecord> {
+    if (!canStoreSubscription(transaction)) {
+      throw new Error('This transaction is not an eligible card charge.');
+    }
+
+    const name = transaction.description.trim();
+    const amount = Number(transaction.amount);
+    const catalog = await this.sheets.getCatalog();
+    const existing = catalog.find((row) => row.name.toLowerCase() === name.toLowerCase());
+    if (existing) {
+      if (existing.charged !== null) {
+        throw new Error('This subscription already has a charge this month.');
+      }
+      await this.sheets.recordCharge(existing.row, amount, transaction.date);
+      return { name: existing.name, amount };
+    }
 
     const added = await this.sheets.addSubscription({
-      name: newName,
+      name,
       amount,
       date: transaction.date,
       method: 'TDC',
     });
-
-    return added ? { name: newName, amount, added: true } : null;
+    if (added === null) throw new Error('The subscription catalog is full.');
+    return { name, amount };
   }
 
   /** Clears last month's charges when a new month's sheet is registered. */

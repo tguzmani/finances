@@ -3,7 +3,7 @@ import { Transaction } from '@prisma/client';
 import { SheetsRepository } from '../common/sheets.repository';
 import { ExchangeRateService } from '../exchanges/exchange-rate.service';
 import { containsAllKeywords } from './keyword-match';
-import { PLATFORM_TO_ACCOUNT, hasSplitMarker } from './journal-entry.constants';
+import { getTransactionLedgerAccount, hasSplitMarker } from './journal-entry.constants';
 import { JournalEntryBuilder } from './journal-entry.builder';
 import { LedgerRowService } from './ledger-row.service';
 import { LedgerWriterService } from './ledger-writer.service';
@@ -48,7 +48,7 @@ export class AutoRegistrationService {
 
     if (!rule) return null;
 
-    const creditAccount = PLATFORM_TO_ACCOUNT[transaction.platform];
+    const creditAccount = getTransactionLedgerAccount(transaction);
     if (!creditAccount) {
       this.logger.warn(`No platform-to-account mapping for ${transaction.platform}, skipping auto-registration`);
       return null;

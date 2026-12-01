@@ -5,7 +5,8 @@ import { JournalEntryLlmService, JournalClassification } from './journal-entry-l
 import { ExchangeRateService } from '../exchanges/exchange-rate.service';
 import {
   JOURNAL_ACCOUNTS,
-  PLATFORM_TO_ACCOUNT,
+  getTransactionLedgerAccount,
+  resolveBofaJournalAccounts,
   readSplit,
   stripSplitMarker,
 } from './journal-entry.constants';
@@ -26,6 +27,8 @@ export class JournalEntryCacheService {
   ) {}
 
   async classifyAndCache(transaction: Transaction): Promise<void> {
+    if (transaction.compoundJournal) return;
+
     if (!transaction.description) {
       this.logger.debug(`Skipping classification for transaction ${transaction.id} (no description)`);
       return;
@@ -45,6 +48,14 @@ export class JournalEntryCacheService {
     } else {
       classification = await this.classifyViaLlm(transaction);
     }
+
+    const accounts = resolveBofaJournalAccounts(
+      transaction,
+      classification.debit_account,
+      classification.credit_account,
+    );
+    classification.debit_account = accounts.debit;
+    classification.credit_account = accounts.credit;
 
     // Delete existing entries (idempotent re-classification)
     await this.prisma.journalEntry.deleteMany({
@@ -95,7 +106,7 @@ export class JournalEntryCacheService {
   }
 
   private classifyTransfer(transaction: Transaction): JournalClassification | null {
-    const debitAccount = PLATFORM_TO_ACCOUNT[transaction.platform];
+    const debitAccount = getTransactionLedgerAccount(transaction);
     if (!debitAccount) return null;
 
     const desc = (transaction.description || '').toLowerCase();
@@ -131,6 +142,7 @@ export class JournalEntryCacheService {
       usdAmount,
       transaction.type,
       transaction.platform,
+      getTransactionLedgerAccount(transaction),
     );
   }
 

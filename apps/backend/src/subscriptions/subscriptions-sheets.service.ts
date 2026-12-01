@@ -57,13 +57,7 @@ export class SubscriptionsSheetsService {
     this.logger.log(`Recorded ${amount} USD on ${SHEET} row ${row}`);
   }
 
-  /**
-   * Adds a service the catalog did not have, already marked as charged.
-   *
-   * It goes in active, since a charge that just arrived is most likely
-   * recurring. A one-off purchase shows itself next month by not charging
-   * again, and gets switched off then.
-   */
+  /** Adds a confirmed monthly subscription and records its first charge. */
   async addSubscription(params: {
     name: string;
     amount: number;
@@ -71,7 +65,9 @@ export class SubscriptionsSheetsService {
     method: string;
   }): Promise<number | null> {
     const catalog = await this.getCatalog();
-    const row = FIRST_DATA_ROW + catalog.length;
+    const occupied = new Set(catalog.map((entry) => entry.row));
+    let row = FIRST_DATA_ROW;
+    while (occupied.has(row)) row++;
 
     if (row > LAST_DATA_ROW) {
       this.logger.error(`Subscription table is full (row ${row} past ${LAST_DATA_ROW})`);
@@ -80,8 +76,8 @@ export class SubscriptionsSheetsService {
 
     const range = `${SHEET}!B${row}:J${row}`;
     await this.sheetsRepository.updateSheetValues(range, [[
-      params.name,
-      params.date.getDate(),
+      /^[=']/.test(params.name) ? `'${params.name}` : params.name,
+      Number(params.date.toLocaleDateString('en-US', { day: 'numeric', timeZone: 'America/Caracas' })),
       true,
       params.amount,
       params.method,
@@ -103,15 +99,19 @@ export class SubscriptionsSheetsService {
    * Libro's subscription line would start the month already full.
    */
   async clearMonthlyCharges(): Promise<void> {
-    const blanks = Array.from(
-      { length: LAST_DATA_ROW - FIRST_DATA_ROW + 1 },
-      () => ['', ''],
-    );
-    await this.sheetsRepository.updateSheetValues(
-      `${SHEET}!I${FIRST_DATA_ROW}:J${LAST_DATA_ROW}`,
-      blanks,
-    );
+    const { range, values } = this.monthlyChargeReset();
+    await this.sheetsRepository.updateSheetValues(range, values);
     this.logger.log(`Cleared charged amounts on ${SHEET}`);
+  }
+
+  monthlyChargeReset() {
+    return {
+      range: `${SHEET}!I${FIRST_DATA_ROW}:J${LAST_DATA_ROW}`,
+      values: Array.from(
+        { length: LAST_DATA_ROW - FIRST_DATA_ROW + 1 },
+        () => ['', ''],
+      ),
+    };
   }
 
   private toRow(cells: any[], row: number): SubscriptionRow | null {

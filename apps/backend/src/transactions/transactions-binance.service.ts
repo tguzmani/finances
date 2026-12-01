@@ -13,6 +13,12 @@ export interface BinanceTransaction {
   description?: string;
 }
 
+function codebayPaymentDescription(amount: number, currency: string): string | undefined {
+  if (currency === 'USDC' && amount >= 800 && amount <= 805) {
+    return 'Codebay';
+  }
+}
+
 @Injectable()
 export class TransactionsBinanceService {
   private readonly logger = new Logger(TransactionsBinanceService.name);
@@ -33,7 +39,7 @@ export class TransactionsBinanceService {
       return response.map((d: any) => {
         const amount = parseFloat(d.amount);
         const currency = d.coin;
-        const isCodebay = amount === 800 && currency === 'USDC';
+        const description = codebayPaymentDescription(amount, currency);
 
         return {
           date: new Date(d.insertTime || d.successTime),
@@ -43,7 +49,7 @@ export class TransactionsBinanceService {
           type: TransactionType.INCOME,
           method: PaymentMethod.DEPOSIT,
           platform: TransactionPlatform.BINANCE,
-          ...(isCodebay && { description: 'Codebay' }),
+          ...(description && { description }),
         };
       });
     } catch (err) {
@@ -92,7 +98,7 @@ export class TransactionsBinanceService {
         const amount = Math.abs(rawAmount);
         const currency = p.currency;
         const isExpense = rawAmount < 0;
-        const isCodebay = amount === 800 && currency === 'USDC';
+        const description = codebayPaymentDescription(rawAmount, currency);
 
         return {
           date: new Date(p.transactionTime),
@@ -102,7 +108,7 @@ export class TransactionsBinanceService {
           type: isExpense ? TransactionType.EXPENSE : TransactionType.INCOME,
           method: PaymentMethod.BINANCE_PAY,
           platform: TransactionPlatform.BINANCE,
-          ...(isCodebay && { description: 'Codebay' }),
+          ...(description && { description }),
         };
       });
     } catch (err) {

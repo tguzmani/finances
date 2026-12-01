@@ -4,11 +4,20 @@ import { BanescoAccountService } from '../../accounts/accounts-banesco.service';
 import { CashAccountService } from '../../accounts/accounts-cash.service';
 import { ExchangeRateService } from '../../exchanges/exchange-rate.service';
 import { ExchangesBcvService } from '../../exchanges/exchanges-bcv.service';
+import { AccountsSheetsService } from '../../accounts/accounts-sheets.service';
+import { JournalEntryService } from '../../journal-entry/journal-entry.service';
 import { TelegramAccountsPresenter } from './telegram-accounts.presenter';
+
+export interface EstherBalances {
+  receivable: number;
+  payable: number;
+}
 
 @Injectable()
 export class TelegramAccountsService {
   private readonly logger = new Logger(TelegramAccountsService.name);
+
+  private reconcilingEsther = false;
 
   constructor(
     private readonly binanceAccountService: BinanceAccountService,
@@ -16,6 +25,8 @@ export class TelegramAccountsService {
     private readonly cashAccountService: CashAccountService,
     private readonly exchangeRateService: ExchangeRateService,
     private readonly bcvService: ExchangesBcvService,
+    private readonly accountsSheetsService: AccountsSheetsService,
+    private readonly journalEntryService: JournalEntryService,
     private readonly presenter: TelegramAccountsPresenter,
   ) {}
 
@@ -46,6 +57,37 @@ export class TelegramAccountsService {
     } catch (error) {
       this.logger.error(`Failed to get all balances: ${error.message}`);
       throw error;
+    }
+  }
+
+  async previewEstherReconciliation() {
+    const balances = await this.accountsSheetsService.getEstherBalances();
+    return {
+      balances,
+      canConfirm: Math.min(balances.receivable, balances.payable) > 0,
+      message: this.presenter.formatEstherReconciliation(balances),
+    };
+  }
+
+  async reconcileEsther(expected: EstherBalances): Promise<string> {
+    if (this.reconcilingEsther) {
+      return 'An Esther reconciliation is in progress. Open /accounts to check the balances again.';
+    }
+
+    this.reconcilingEsther = true;
+    try {
+      const balances = await this.accountsSheetsService.getEstherBalances();
+      if (balances.receivable !== expected.receivable || balances.payable !== expected.payable) {
+        return 'Esther’s balances changed. Open /accounts for a new preview.';
+      }
+
+      const amount = Math.min(balances.receivable, balances.payable);
+      if (amount === 0) return this.presenter.formatEstherReconciliation(balances);
+
+      await this.journalEntryService.createEstherReconciliationEntry(amount);
+      return this.presenter.formatEstherReconciliationRecorded();
+    } finally {
+      this.reconcilingEsther = false;
     }
   }
 

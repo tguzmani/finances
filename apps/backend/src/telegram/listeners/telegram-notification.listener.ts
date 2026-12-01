@@ -1,3 +1,4 @@
+import { canStoreSubscription } from '../../subscriptions/subscriptions.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InjectBot } from 'nestjs-telegraf';
@@ -64,6 +65,13 @@ export class TelegramNotificationListener {
             ]
           ]
         };
+
+        if (canStoreSubscription(transaction)) {
+          keyboard.inline_keyboard.push([{
+            text: 'Store as subscription',
+            callback_data: `notification_tx_subscription_${transaction.id}`,
+          }]);
+        }
 
         await this.bot.telegram.sendMessage(this.chatId, message, {
           parse_mode: 'HTML',

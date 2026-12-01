@@ -1,3 +1,4 @@
+import type { EstherBalances } from './telegram-accounts.service';
 import { Injectable } from '@nestjs/common';
 import { BinanceStablecoinStatus, StablecoinOverview } from '../../accounts/interfaces/binance-account.interface';
 import { BanescoBalanceSnapshot, BanescoStatus } from '../../accounts/accounts-banesco.service';
@@ -155,6 +156,24 @@ export class TelegramAccountsPresenter {
     message += `<i>${bofaCreditCard.pendingTxCount} pending tx</i>`;
 
     return message;
+  }
+
+  formatEstherReconciliation({ receivable, payable }: EstherBalances): string {
+    const amount = Math.min(receivable, payable);
+    const usd = (value: number) => value.toFixed(2) + ' USD';
+    const balances = (pc: number, pp: number) =>
+      `Receivable: ${usd(pc)}\nPayable: ${usd(pp)}`;
+    if (amount === 0) {
+      return 'Nothing to reconcile ℹ️';
+    }
+
+    const entry = `Debit Por pagar Esther: ${usd(amount)}\nCredit Por cobrar Esther: ${usd(amount)}`;
+    const remaining = balances(receivable - amount, payable - amount);
+    return `<b>Reconcile Esther</b>\n\n${entry}\n\n<b>Remaining balances</b>\n${remaining}`;
+  }
+
+  formatEstherReconciliationRecorded(): string {
+    return 'Esther reconciliation recorded ✅';
   }
 
   formatBalanceAdjustment(result: {

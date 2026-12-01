@@ -1,6 +1,6 @@
 import { Update, Ctx, Command, Action, On } from 'nestjs-telegraf';
 import { DESCRIPTION_PROMPT } from './telegram-transactions.presenter';
-import { PLATFORM_TO_ACCOUNT } from '../../journal-entry/journal-entry.constants';
+import { getTransactionLedgerAccount } from '../../journal-entry/journal-entry.constants';
 import { Markup } from 'telegraf';
 import { UseGuards, Logger } from '@nestjs/common';
 import { Transaction } from '@prisma/client';
@@ -21,6 +21,7 @@ import { TelegramManualTransactionUpdate } from './telegram-manual-transaction.u
 import { TelegramAccountsUpdate } from '../accounts/telegram-accounts.update';
 import { TelegramSettingsUpdate } from '../settings/telegram-settings.update';
 import { TelegramConvertUpdate } from '../exchanges/convert/telegram-convert.update';
+import { TelegramMarketUpdate } from '../market/telegram-market.update';
 import { TelegramTransferUpdate } from '../transfers/telegram-transfer.update';
 import { TelegramPagoMovilUpdate } from '../pago-movil/telegram-pago-movil.update';
 import { TelegramReconcileUpdate } from '../reconcile/telegram-reconcile.update';
@@ -58,6 +59,7 @@ export class TelegramTransactionsUpdate {
     private readonly sheetUpdateService: SheetUpdateService,
     private readonly exchangeRateService: ExchangeRateService,
     private readonly b2Storage: B2StorageService,
+    private readonly marketUpdate: TelegramMarketUpdate,
     private readonly transferUpdate: TelegramTransferUpdate,
     private readonly pagoMovilUpdate: TelegramPagoMovilUpdate,
     private readonly googleSheetConfigService: GoogleSheetConfigService,
@@ -333,6 +335,31 @@ export class TelegramTransactionsUpdate {
     }
   }
 
+  @Action(/^notification_tx_subscription_(\d+)$/)
+  @UseGuards(TelegramAuthGuard)
+  async handleNotificationSubscription(@Ctx() ctx: SessionContext) {
+    if (!('data' in ctx.callbackQuery)) return;
+    const match = ctx.callbackQuery.data.match(/^notification_tx_subscription_(\d+)$/);
+    if (!match) return;
+    await ctx.answerCbQuery();
+
+    try {
+      const subscription = await this.baseHandler.withTyping(ctx, () =>
+        this.transactionsService.storeSubscription(Number(match[1])),
+      );
+      if (!subscription) {
+        await ctx.reply('This transaction has already been handled.');
+        return;
+      }
+
+      await this.baseHandler.removeButtons(ctx);
+      await ctx.reply(`Stored as subscription: ${subscription.name} (USD ${subscription.amount.toFixed(2)}).`);
+    } catch (error) {
+      this.logger.error(`Error storing subscription for transaction ${match[1]}: ${error.message}`);
+      await ctx.reply('Could not store the subscription. Check the subscription sheet before retrying.');
+    }
+  }
+
   @Action(/^notification_tx_name_(\d+)$/)
   @UseGuards(TelegramAuthGuard)
   async handleNotificationName(@Ctx() ctx: SessionContext) {
@@ -398,7 +425,7 @@ export class TelegramTransactionsUpdate {
         return;
       }
 
-      const account = PLATFORM_TO_ACCOUNT[transaction.platform];
+      const account = getTransactionLedgerAccount(transaction);
       if (!account) {
         await ctx.reply(`No ledger account maps to ${transaction.platform}.`);
         return;
@@ -651,6 +678,11 @@ export class TelegramTransactionsUpdate {
       return;
     }
 
+    if (this.settingsUpdate.isCloseReply(ctx)) {
+      await this.settingsUpdate.handleSheetIdInput(ctx);
+      return;
+    }
+
     // A statement pasted as text instead of photographed
     if (ctx.session.reconcileWaiting) {
       await this.reconcileUpdate.handleTextInput(ctx);
@@ -672,6 +704,11 @@ export class TelegramTransactionsUpdate {
     // Settings flow - delegate to settings handler
     if (ctx.session.settingsWaitingForSheetId) {
       await this.settingsUpdate.handleSheetIdInput(ctx);
+      return;
+    }
+
+    if (ctx.session.marketToken || ctx.session.marketWaiting) {
+      await this.marketUpdate.handleTextInput(ctx, ctx.message.text);
       return;
     }
 
@@ -1997,10 +2034,11 @@ export class TelegramTransactionsUpdate {
         : { text: '✅ Commit', callback_data: 'register_item_commit' };
 
       // Build keyboard rows
+      const description = transaction.description || 'No description';
       const keyboardRows: any[][] = [
         [{ text: 'Copy Date', copy_text: { text: dateFormatted } } as any],
-        [{ text: 'Copy Description', copy_text: { text: transaction.description || 'No description' } } as any],
-        [{ text: `${usdAmount} USD`, copy_text: { text: excelFormula } } as any],
+        ...(description.length <= 256 ? [[{ text: 'Copy Description', copy_text: { text: description } }]] : []),
+        ...(transaction.compoundJournal ? [] : [[{ text: `${usdAmount} USD`, copy_text: { text: excelFormula } } as any]]),
         [actionButton, { text: '📒 Journal Entry', callback_data: `journal_entry_${transaction.id}` }],
       ];
 
@@ -2168,7 +2206,7 @@ export class TelegramTransactionsUpdate {
         return;
       }
 
-      await this.journalEntryService.createJournalEntry(transaction);
+      await this.baseHandler.withTyping(ctx, () => this.journalEntryService.createJournalEntry(transaction));
       await ctx.answerCbQuery('✅ Journal entry inserted in Sheets');
     } catch (error) {
       this.logger.error(`Error generating journal entry: ${error.message}`);

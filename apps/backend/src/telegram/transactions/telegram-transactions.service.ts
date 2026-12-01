@@ -204,9 +204,13 @@ export class TelegramTransactionsService {
     const statusIcon = statusIcons[transaction.status] || '';
     const statusLabel = statusLabels[transaction.status] || transaction.status;
 
+    const description = Array.from(transaction.description || 'Transaction')
+      .slice(0, 3500).join('')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
     return (
       `ID: ${transaction.id}\n` +
-      `<b>${icon} ${transaction.description || 'Transaction'}</b>\n\n` +
+      `<b>${icon} ${description}</b>\n\n` +
       `${date}\n` +
       `Time: ${time}\n\n` +
       amountText + `\n\n` +

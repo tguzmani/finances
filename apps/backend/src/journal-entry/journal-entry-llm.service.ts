@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OpenRouterService } from '../common/open-router.service';
-import { ASSET_ACCOUNTS, DELIVERY_MERCHANTS, JOURNAL_ACCOUNTS, JOURNAL_CATEGORIES, LIABILITY_ACCOUNTS } from './journal-entry.constants';
+import { ASSET_ACCOUNTS, DELIVERY_MERCHANTS, JOURNAL_ACCOUNTS, JOURNAL_CATEGORIES, LIABILITY_ACCOUNTS, normalizeJournalSubcategory } from './journal-entry.constants';
 
 export interface JournalClassification {
   debit_account: string;
@@ -22,7 +22,7 @@ Liability accounts: ${LIABILITY_ACCOUNTS.join(', ')}
 Platform mapping:
 - BANESCO → "Banesco"
 - BINANCE → "Binance"
-- BANK_OF_AMERICA → "Bofa"
+- BANK_OF_AMERICA → use the provided ledger account
 - WALLET → "Wallet"
 - CASH_BOX → "Cash"
 
@@ -49,10 +49,11 @@ export class JournalEntryLlmService {
     amount: number,
     type: string,
     platform: string,
+    ledgerAccount?: string,
   ): Promise<JournalClassification> {
     this.logger.log(`Classifying transaction: "${description}" (${type}, ${platform})`);
 
-    const userMessage = `Transaction:\n- Description: "${description}"\n- Amount: ${amount} USD\n- Type: ${type}\n- Platform: ${platform}`;
+    const userMessage = `Transaction:\n- Description: "${description}"\n- Amount: ${amount} USD\n- Type: ${type}\n- Platform: ${platform}${ledgerAccount ? `\n- Ledger account: ${ledgerAccount}` : ''}`;
 
     const result = await this.openRouter.chatJson<JournalClassification>(
       [
@@ -68,7 +69,7 @@ export class JournalEntryLlmService {
 
     // Ensure category/subcategory are at least empty strings
     result.category = result.category || '';
-    result.subcategory = result.subcategory || '';
+    result.subcategory = normalizeJournalSubcategory(result.subcategory || '');
 
     this.logger.log(`Classification result: ${JSON.stringify(result)}`);
     return result;

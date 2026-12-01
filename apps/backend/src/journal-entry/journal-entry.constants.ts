@@ -1,3 +1,4 @@
+import type { Transaction } from '@prisma/client';
 import { parseWrittenAmount } from '../common/written-amount';
 
 export { ASSET_ACCOUNTS, JOURNAL_ACCOUNTS, LIABILITY_ACCOUNTS } from '../accounts/account.constants';
@@ -13,13 +14,46 @@ export const PLATFORM_TO_ACCOUNT: Record<string, string> = {
   CASH_BOX: 'Cash',
 };
 
+type TransactionAccountFields = Pick<Transaction, 'platform' | 'method' | 'type'>;
+
+export function getTransactionLedgerAccount({ platform, method }: Pick<TransactionAccountFields, 'platform' | 'method'>): string | undefined {
+  return platform === 'BANK_OF_AMERICA' && method === 'CREDIT_CARD'
+    ? 'Bofa TDC'
+    : PLATFORM_TO_ACCOUNT[platform];
+}
+
+export function resolveBofaJournalAccounts(
+  transaction: TransactionAccountFields,
+  debit: string,
+  credit: string,
+): { debit: string; credit: string } {
+  if (
+    transaction.platform !== 'BANK_OF_AMERICA' ||
+    (transaction.method !== 'CREDIT_CARD' && transaction.method !== 'DEBIT_CARD' && transaction.method !== 'ZELLE')
+  ) {
+    return { debit, credit };
+  }
+
+  const account = getTransactionLedgerAccount(transaction);
+  if (!account) return { debit, credit };
+  const isBofa = (name: string) => name === 'Bofa' || name === 'Bofa TDC';
+  if (transaction.type === 'TRANSFER') {
+    if (isBofa(debit) && account !== credit) return { debit: account, credit };
+    if (isBofa(credit) && account !== debit && !isBofa(debit)) {
+      return { debit, credit: account };
+    }
+    return { debit, credit };
+  }
+  return transaction.type === 'INCOME' ? { debit: account, credit } : { debit, credit: account };
+}
+
 /**
- * A description marked "+ Esther" or "+ Bofa" splits the expense in two: the
+ * A description with a split marker splits the expense in two: the
  * classified account takes one share and the marked account the other, against
  * a single credit for the full amount.
  *
- * Esther's share is an expense of its own. Bofa's is a move of assets, so its
- * row carries no category.
+ * The "+ Esther" share is an expense. Shares posted to Bofa and Por cobrar
+ * Esther are assets and carry no category.
  *
  * The two shares are halves unless the marker names a figure, which can sit on
  * either side of the "+": "Amazon + Bofa (125)" puts 125 on Bofa, and
@@ -41,6 +75,7 @@ export interface SplitShare {
 const SPLIT_SHARES: Record<string, SplitShare> = {
   Esther: { account: 'Gastos Esther', category: 'Esther', subcategory: 'Esther' },
   Bofa: { account: 'Bofa', category: '', subcategory: '' },
+  'Por Cobrar Esther': { account: 'Por cobrar Esther', category: '', subcategory: '' },
 };
 
 /** The names the marker accepts, for the prompts that have to keep it intact. */
@@ -114,7 +149,7 @@ export const JOURNAL_CATEGORIES: Record<string, string[]> = {
   Comida:   ['Pescado', 'Carne', 'Mercado', 'Delivery', 'Local'],
   Carro:    ['Gasolina', 'Servicio'],
   Vicio:    ['Curda', 'Weed', 'Cafeína'],
-  Servicio: ['Suscripciones', 'Internet', 'Gimnasio'],
+  Servicio: ['Subscripciones', 'Internet', 'Gimnasio'],
   Otros:    ['Otros', 'Comisiones'],
   Salud:    ['Consultas', 'Medicinas'],
   UCAB:     ['Matrícula'],
@@ -130,4 +165,9 @@ export function isBanescoPlatform(platform: string): boolean {
 /** True when either leg of a journal entry touches Banesco. */
 export function touchesBanesco(...accounts: (string | null | undefined)[]): boolean {
   return accounts.some((account) => account === BANESCO_ACCOUNT);
+}
+
+/** Accept the legacy spelling from cached classifications and model responses. */
+export function normalizeJournalSubcategory(subcategory: string): string {
+  return /^sub?scripciones$/i.test(subcategory.trim()) ? 'Subscripciones' : subcategory;
 }

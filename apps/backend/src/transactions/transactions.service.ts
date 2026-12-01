@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../prisma/prisma.service';
 import { BANESCO_MOVEMENT_EVENT, BanescoMovementEvent } from '../accounts/events/banesco-movement.event';
@@ -7,6 +7,7 @@ import { EmailServiceRegistry } from './email/email-service.registry';
 import { TransactionsBinanceService } from './transactions-binance.service';
 import { ConvertResult, TransactionsBinanceConvertService } from './transactions-binance-convert.service';
 import { JournalEntryCacheService } from '../journal-entry/journal-entry-cache.service';
+import { CompoundJournal } from '../journal-entry/compound-journal';
 import { JournalEntryService } from '../journal-entry/journal-entry.service';
 import { SheetUpdateService } from '../journal-entry/sheet-update.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
@@ -70,6 +71,21 @@ export class TransactionsService {
       BANESCO_MOVEMENT_EVENT,
       new BanescoMovementEvent(transaction.description || 'Banesco transaction'),
     );
+  }
+
+  async storeSubscription(transactionId: number) {
+    return this.prisma.$transaction(async (db) => {
+      const claimed = await db.transaction.updateMany({
+        where: { id: transactionId, status: TransactionStatus.NEW },
+        data: { status: TransactionStatus.REGISTERED },
+      });
+      if (claimed.count === 0) return null;
+
+      const transaction = await db.transaction.findUniqueOrThrow({
+        where: { id: transactionId },
+      });
+      return this.subscriptionsService.storeConfirmedCharge(transaction);
+    }, { timeout: 30_000 });
   }
 
   async findAll(query: QueryTransactionsDto) {
@@ -188,6 +204,10 @@ export class TransactionsService {
     }
 
     if (dto.amount !== undefined) {
+      const transaction = await this.findOne(id);
+      if (transaction?.compoundJournal && Number(transaction.amount) !== Number(dto.amount)) {
+        throw new BadRequestException('Changing this amount requires a new market draft.');
+      }
       data.amount = dto.amount;
     }
 
@@ -286,8 +306,7 @@ export class TransactionsService {
                   });
                   autoRegistered.push(registered);
                   this.logger.log(
-                    `Auto-registered transaction ${created.id} as subscription "${subscription.name}"` +
-                    `${subscription.added ? ' (added to the catalog)' : ''}`,
+                    `Auto-registered transaction ${created.id} as subscription "${subscription.name}"`,
                   );
                   continue;
                 }
@@ -590,6 +609,7 @@ export class TransactionsService {
     isEstimate?: boolean;
     /** The sentence it was recalled from, kept so the figure can be traced back. */
     sourceNote?: string;
+    compoundJournal?: CompoundJournal;
   }, options: UpdateTransactionOptions = {}): Promise<Transaction> {
     // Generate unique transaction ID for manual entries
     const timestamp = Date.now();
@@ -614,6 +634,7 @@ export class TransactionsService {
         description: data.description,
         isEstimate: data.isEstimate ?? false,
         sourceNote: data.sourceNote ?? null,
+        compoundJournal: data.compoundJournal,
         status: TransactionStatus.REVIEWED, // Manual entries go to REVIEWED status
       },
     });
