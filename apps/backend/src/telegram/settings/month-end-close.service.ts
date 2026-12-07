@@ -10,6 +10,50 @@ const FIRST_MOVEMENT_ROW = LAST_RECURRING_ROW + 1;
 const FIRST_ACCOUNT_ROW = 3;
 const ACCOUNT_RANGE = 'Cuentas!B2:K';
 const MOVEMENT_RANGE = `Libro!B${FIRST_MOVEMENT_ROW}:K`;
+const CARACAS_OFFSET_HOURS = 4;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function movementMonth(date: unknown, nextMonth: number): number | undefined {
+  if (typeof date === 'number') {
+    const day = new Date(Date.UTC(1899, 11, 30 + Math.floor(date)));
+    return day.getUTCFullYear() * 12 + day.getUTCMonth();
+  }
+  if (typeof date !== 'string') return undefined;
+  const match = /^(\d{1,2})[- ]([a-z]{3})(?:[- ](\d{4}))?$/i.exec(date.trim());
+  if (!match) return undefined;
+  const month = MONTHS.indexOf(match[2].toLowerCase());
+  if (month < 0) return undefined;
+  const monthInClosingYear = Math.floor((nextMonth - 1) / 12) * 12 + month;
+  if (match[3]) return Number(match[3]) * 12 + month;
+  return nextMonth % 12 === 0 && month === 0 ? nextMonth : monthInClosingYear;
+}
+
+function nextMonthStart(rows: unknown[][], month: number): number {
+  let first = rows.length;
+  for (const [index, row] of rows.entries()) {
+    if (row[0] == null || row[0] === '') continue;
+    const entryMonth = movementMonth(row[0], month);
+    if (entryMonth === undefined || !Number.isFinite(entryMonth)) {
+      throw new BadRequestException(`Check the date in Libro row ${FIRST_MOVEMENT_ROW + index}.`);
+    }
+    if (entryMonth === month) first = Math.min(first, index);
+    if (entryMonth > month || (entryMonth !== month && index > first)) {
+      throw new BadRequestException('Next-month journal entries must be together at the end of Libro.');
+    }
+  }
+  return first;
+}
+
+function movementUpdate(from: number, to: number, values: unknown[][]): sheets_v4.Schema$ValueRange {
+  return {
+    range: `Libro!B${FIRST_MOVEMENT_ROW + from}:K${FIRST_MOVEMENT_ROW + to - 1}`,
+    values,
+  };
+}
+
+function emptyRows(count: number): string[][] {
+  return Array.from({ length: count }, () => Array<string>(10).fill(''));
+}
 
 interface AccountRow {
   name: string;
@@ -122,31 +166,65 @@ export class MonthEndCloseService {
       throw new BadRequestException('Use the ID of a new copy. This spreadsheet is already registered.');
     }
 
-    const [oldAccounts, newAccounts, recurring, movements] = await Promise.all([
+    // The source start date identifies the month even when its closing instant
+    // falls on the first day of the next month in UTC.
+    const year = source.startDate.getUTCFullYear();
+    const month = source.startDate.getUTCMonth() + 1;
+    const monthStart = Date.UTC(year, month, 1, CARACAS_OFFSET_HOURS);
+    const startDate = new Date(Math.max(monthStart, source.endDate.getTime() + 1));
+    const endDate = new Date(Date.UTC(year, month + 1, 1, CARACAS_OFFSET_HOURS) - 1);
+    const name = startDate.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'America/Caracas' });
+
+    const [oldAccounts, newAccounts, recurring, sourceRows = [], destinationRows = []] = await Promise.all([
       this.sheets.getSheetValues(ACCOUNT_RANGE, 'UNFORMATTED_VALUE', source.googleSheetId),
       this.sheets.getSheetValues(ACCOUNT_RANGE, 'UNFORMATTED_VALUE', destinationId),
       this.sheets.getSheetValues(`Libro!B${FIRST_RECURRING_ROW}:G${LAST_RECURRING_ROW}`, 'FORMULA', destinationId),
+      this.sheets.getSheetValues(MOVEMENT_RANGE, 'FORMULA', source.googleSheetId),
       this.sheets.getSheetValues(MOVEMENT_RANGE, 'FORMULA', destinationId),
     ]);
-    const updates = [
-      ...openingBalances(readAccounts(oldAccounts ?? []), readAccounts(newAccounts ?? [])),
-      ...resetRecurring(recurring ?? []),
-      this.subscriptions.monthlyChargeReset(),
-    ];
-    if (movements?.length) {
-      updates.push({
-        range: `${MOVEMENT_RANGE}${LAST_RECURRING_ROW + movements.length}`,
-        values: movements.map(() => Array<string>(10).fill('')),
-      });
+    const destinationAccounts = readAccounts(newAccounts ?? []);
+    openingBalances(readAccounts(oldAccounts ?? []), destinationAccounts);
+
+    const nextMonth = year * 12 + month;
+    const sourceStart = nextMonthStart(sourceRows, nextMonth);
+    const destinationStart = nextMonthStart(destinationRows, nextMonth);
+    const sourceTail = sourceRows.slice(sourceStart);
+    const destinationTail = destinationRows.slice(destinationStart);
+    if (sourceTail.length && destinationTail.length &&
+        (sourceStart !== destinationStart || JSON.stringify(sourceTail) !== JSON.stringify(destinationTail))) {
+      throw new BadRequestException('The copy has different next-month journal entries. Use a fresh copy.');
     }
 
-    const startDate = new Date(Date.UTC(source.endDate.getUTCFullYear(), source.endDate.getUTCMonth() + 1, 1));
-    const endDate = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth() + 1, 1) - 1_000);
-    const name = startDate.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-
+    // Keep the original row numbers so debit and credit formulas remain valid.
+    // Stage the entries first so a retry after clearing the source can find them.
+    const retainedStart = sourceTail.length ? sourceStart : destinationStart;
+    const updates = [...resetRecurring(recurring ?? []), this.subscriptions.monthlyChargeReset()];
+    const clearUntil = Math.min(destinationRows.length, retainedStart);
+    if (clearUntil > 0) updates.push(movementUpdate(0, clearUntil, emptyRows(clearUntil)));
+    if (sourceTail.length) {
+      updates.push(movementUpdate(sourceStart, sourceRows.length, sourceTail));
+    }
     await this.sheets.updateSheetRanges(destinationId, updates);
+
+    const currentRows = await this.sheets.getSheetValues(MOVEMENT_RANGE, 'FORMULA', source.googleSheetId);
+    if (JSON.stringify(currentRows ?? []) !== JSON.stringify(sourceRows)) {
+      throw new BadRequestException('The closing journal changed. Review the copy and retry the close.');
+    }
+    if (sourceTail.length) {
+      const range = `Libro!B${FIRST_MOVEMENT_ROW + sourceStart}:K${LAST_RECURRING_ROW + sourceRows.length}`;
+      const staged = await this.sheets.getSheetValues(range, 'FORMULA', destinationId);
+      if (JSON.stringify(staged) !== JSON.stringify(sourceTail)) {
+        throw new BadRequestException('The copied journal entries could not be verified.');
+      }
+      await this.sheets.updateSheetRanges(source.googleSheetId, [
+        movementUpdate(sourceStart, sourceRows.length, emptyRows(sourceTail.length)),
+      ]);
+    }
+
+    const closingAccounts = await this.sheets.getSheetValues(ACCOUNT_RANGE, 'UNFORMATTED_VALUE', source.googleSheetId);
+    await this.sheets.updateSheetRanges(destinationId, openingBalances(readAccounts(closingAccounts ?? []), destinationAccounts));
     await this.config.createConfig(destinationId, startDate, endDate, name);
 
-    return `<b>${name}</b> is now active. Opening balances were carried over, and the journal and subscription charges were reset.`;
+    return `<b>${name}</b> is now active. Opening balances were carried over, next-month journal entries were moved, and subscription charges were reset.`;
   }
 }

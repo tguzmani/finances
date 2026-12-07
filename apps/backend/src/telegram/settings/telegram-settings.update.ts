@@ -66,7 +66,7 @@ export class TelegramSettingsUpdate {
       await this.baseHandler.removeButtons(ctx);
       const prompt = await this.baseHandler.askForReply(
         ctx,
-        'Enter the ID of the new copy to close the month. This will reset its journal and subscription charges, carry over opening balances, and activate the copy.',
+        'Enter the ID of the new copy to close the month. This will move next-month journal entries from the current sheet to the copy, reset subscription charges, carry over opening balances, and activate the copy.',
       );
       ctx.session.settingsWaitingForSheetId = false;
       ctx.session.settingsCloseReplyId = prompt.message_id;
