@@ -27,7 +27,24 @@ export class BinanceAccountService {
     return 0;
   }
 
-  async getAssetOverview(asset: string): Promise<AssetBalance> {
+  private async getSpotBalances() {
+    try {
+      return await this.binanceApi.getSpotBalances();
+    } catch (err) {
+      this.logger.warn(`Spot wallet query failed: ${err}`);
+      return null;
+    }
+  }
+
+  async getAssetOverview(
+    asset: string,
+    spotBalances = this.getSpotBalances(),
+  ): Promise<AssetBalance> {
+    const balances = await spotBalances;
+    const spot = balances?.find((balance) => balance.asset === asset);
+    const totalSpot = balances === null
+      ? null
+      : this.safeFloat(spot?.free) + this.safeFloat(spot?.locked);
     let totalFunding = 0;
     let totalEarn = 0;
 
@@ -73,8 +90,9 @@ export class BinanceAccountService {
 
     return {
       asset,
-      totalBalance: Math.round((totalFunding + totalEarn) * 10000) / 10000,
+      totalBalance: Math.round(((totalSpot ?? 0) + totalFunding + totalEarn) * 10000) / 10000,
       breakdown: {
+        spot: totalSpot === null ? null : Math.round(totalSpot * 10000) / 10000,
         funding: Math.round(totalFunding * 10000) / 10000,
         earn: Math.round(totalEarn * 10000) / 10000,
       },
@@ -83,10 +101,11 @@ export class BinanceAccountService {
 
   async getStablecoinOverview(): Promise<StablecoinOverview> {
     const stablecoins = ['USDT', 'USDC'];
+    const spotBalances = this.getSpotBalances();
     const assets: AssetBalance[] = [];
 
     for (const coin of stablecoins) {
-      const balance = await this.getAssetOverview(coin);
+      const balance = await this.getAssetOverview(coin, spotBalances);
       assets.push(balance);
     }
 

@@ -2,6 +2,7 @@ export interface AssetBalance {
   asset: string;
   totalBalance: number;
   breakdown: {
+    spot: number | null;
     funding: number;
     earn: number;
   };

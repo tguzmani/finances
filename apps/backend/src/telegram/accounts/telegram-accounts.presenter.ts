@@ -68,13 +68,7 @@ export class TelegramAccountsPresenter {
   formatStablecoinOverview(overview: StablecoinOverview, sheetsBalance: number): string {
     let message = '<b>Binance Stablecoin Balance</b>\n\n';
 
-    for (const asset of overview.assets) {
-      const { funding, earn } = asset.breakdown;
-      message += `<b>${asset.asset}:</b> ${asset.totalBalance.toFixed(2)}\n`;
-      if (funding > 0 || earn > 0) {
-        message += `  Funding: ${funding.toFixed(2)} | Earn: ${earn.toFixed(2)}\n`;
-      }
-    }
+    message += this.formatStablecoinBreakdown(overview);
 
     const binanceTotal = overview.totalBalance;
     message += `\n<b>Binance Total:</b> ${binanceTotal.toFixed(2)} USD`;
@@ -86,6 +80,15 @@ export class TelegramAccountsPresenter {
     message += `\n<b>Difference:</b> ${difference.toFixed(2)} USD in favour of ${inFavourOf}`;
 
     return message;
+  }
+
+  private formatStablecoinBreakdown(overview: StablecoinOverview): string {
+    return overview.assets.map(({ asset, totalBalance, breakdown }) => {
+      const { funding, spot, earn } = breakdown;
+      const spotLabel = spot === null ? 'Unavailable' : spot.toFixed(2);
+      return `<b>${asset}:</b> ${totalBalance.toFixed(2)}\n`
+        + `  Funding: ${funding.toFixed(2)} | Spot: ${spotLabel} | Earn: ${earn.toFixed(2)}\n`;
+    }).join('');
   }
 
   formatAllBalances(
@@ -121,13 +124,7 @@ export class TelegramAccountsPresenter {
 
     // Binance Stablecoin
     message += '<b>💱 Binance Stablecoin</b>\n';
-    for (const asset of binanceStatus.overview.assets) {
-      const { funding, earn } = asset.breakdown;
-      message += `<b>${asset.asset}:</b> ${asset.totalBalance.toFixed(2)}\n`;
-      if (funding > 0 || earn > 0) {
-        message += `  Funding: ${funding.toFixed(2)} | Earn: ${earn.toFixed(2)}\n`;
-      }
-    }
+    message += this.formatStablecoinBreakdown(binanceStatus.overview);
     const binanceTotal = binanceStatus.overview.totalBalance;
     message += `<b>Binance Total:</b> ${binanceTotal.toFixed(2)} USD\n`;
     message += `Sheets: <b>${binanceStatus.sheetsBalance.toFixed(2)} USD</b>\n`;

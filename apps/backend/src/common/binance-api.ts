@@ -57,6 +57,13 @@ export class BinanceApiClient {
     }
   }
 
+  async getSpotBalances() {
+    const account = await this.client.getAccountInformation({
+      omitZeroBalances: true,
+    });
+    return account.balances;
+  }
+
   // Funding Wallet Balance
   async getFundingWallet(params?: { asset?: string }) {
     try {

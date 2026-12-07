@@ -63,15 +63,10 @@ export class TelegramAccountsUpdate {
   async handleBalances(@Ctx() ctx: SessionContext) {
     try {
       await ctx.answerCbQuery();
-      const loadingMsg = await ctx.reply('Fetching balances...');
-
-      const message = await this.accountsService.getAllBalancesMessage();
+      const message = await this.baseHandler.withTyping(ctx, () =>
+        this.accountsService.getAllBalancesMessage(),
+      );
       const sentMsg = await ctx.reply(message, { parse_mode: 'HTML' });
-
-      // Delete loading message
-      try {
-        await ctx.telegram.deleteMessage(loadingMsg.chat.id, loadingMsg.message_id);
-      } catch (e) { /* loading message may already be deleted */ }
 
       // Auto-delete balance message after 60 seconds (sensitive info)
       setTimeout(async () => {
