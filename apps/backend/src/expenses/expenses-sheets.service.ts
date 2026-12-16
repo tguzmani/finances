@@ -21,7 +21,7 @@ export class ExpensesSheetsService {
   private readonly logger = new Logger(ExpensesSheetsService.name);
   private readonly INCOME_CELL = 'Presupuestos!B3';
   private readonly SUMMARY_RANGE = 'Presupuestos!E2:E5';
-  private readonly BUDGETS_RANGE = 'Presupuestos!B9:G30';
+  private readonly BUDGETS_RANGE = 'Presupuestos!A9:G';
 
   constructor(private readonly sheetsRepository: SheetsRepository) {}
 
@@ -62,14 +62,15 @@ export class ExpensesSheetsService {
         return [];
       }
 
-      // Columns: B=subcategory(0), C(1), D(2), E=expenditure(3), F=available(4), G=percentUsed(5)
-      return values
-        .filter((row) => row[0] && String(row[0]).trim() !== '')
-        .map((row) => ({
-          subcategory: String(row[0]).trim(),
-          expenditure: this.parseNumericValue(row[3]),
-          available: this.parseNumericValue(row[4]),
-          percentUsed: this.parseNumericValue(row[5]),
+      const totalIndex = values.findIndex(([category]) => category === 'Total');
+      const budgetRows = totalIndex === -1 ? values : values.slice(0, totalIndex);
+      return budgetRows
+        .filter(([, subcategory]) => String(subcategory ?? '').trim())
+        .map(([, subcategory, , , expenditure, available, percentUsed]) => ({
+          subcategory: String(subcategory).trim(),
+          expenditure: this.parseNumericValue(expenditure),
+          available: this.parseNumericValue(available),
+          percentUsed: this.parseNumericValue(percentUsed),
         }));
     } catch (error) {
       this.logger.error(`Failed to fetch budgets: ${error.message}`);

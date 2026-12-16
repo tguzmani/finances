@@ -46,6 +46,7 @@ import { MonthEndCloseService } from './settings/month-end-close.service';
 import { TelegramSettingsService } from './settings/telegram-settings.service';
 import { TelegramTransferUpdate } from './transfers/telegram-transfer.update';
 import { TelegramTransferService } from './transfers/telegram-transfer.service';
+import { MercantilInsuranceService } from './accounts/mercantil-insurance.service';
 import { MonthlyPaymentsService } from './accounts/monthly-payments.service';
 import { TransferExtractionService } from './transfers/transfer-extraction.service';
 import { TelegramReconcileUpdate } from './reconcile/telegram-reconcile.update';
@@ -185,6 +186,7 @@ import * as https from 'https';
     TelegramTransferUpdate,
     TelegramTransferService,
     MonthlyPaymentsService,
+    MercantilInsuranceService,
     TransferExtractionService,
     TelegramReconcileUpdate,
     TelegramReconcileService,

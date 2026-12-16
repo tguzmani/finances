@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { InjectBot } from 'nestjs-telegraf';
 import { Telegraf } from 'telegraf';
 import { OpenRouterService } from '../common/open-router.service';
+import { MercantilInsuranceService } from './accounts/mercantil-insurance.service';
 import { MonthlyPaymentsService } from './accounts/monthly-payments.service';
 
 @Injectable()
@@ -14,6 +15,7 @@ export class TelegramScheduler {
     @InjectBot() private readonly bot: Telegraf,
     private readonly openRouterService: OpenRouterService,
     private readonly monthlyPayments: MonthlyPaymentsService,
+    private readonly mercantilInsurance: MercantilInsuranceService,
   ) {
     this.chatId = process.env.TELEGRAM_ALLOWED_USERS?.split(',')[0] || '';
 
@@ -29,6 +31,18 @@ export class TelegramScheduler {
       if (result) this.logger.log(result);
     } catch (error) {
       this.logger.error(`Could not record monthly EVO25 payment: ${error.message}`);
+    }
+  }
+
+  @Cron('0 9 16-31 * *', { timeZone: 'America/Caracas', waitForCompletion: true })
+  async recordMercantilInsurance() {
+    try {
+      const message = await this.mercantilInsurance.postDueInstallment(new Date());
+      if (!message) return;
+      this.logger.log(message);
+      if (this.chatId) await this.bot.telegram.sendMessage(this.chatId, message);
+    } catch (error) {
+      this.logger.error(`Could not record or announce the Mercantil insurance installment: ${error.message}`);
     }
   }
 

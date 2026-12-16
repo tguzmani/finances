@@ -151,7 +151,7 @@ export const JOURNAL_CATEGORIES: Record<string, string[]> = {
   Vicio:    ['Curda', 'Weed', 'Cafeína'],
   Servicio: ['Subscripciones', 'Internet', 'Gimnasio'],
   Otros:    ['Otros', 'Comisiones'],
-  Salud:    ['Consultas', 'Medicinas'],
+  Salud:    ['Consultas', 'Medicinas', 'Seguro'],
   UCAB:     ['Matrícula'],
   Wishlist: ['Wishlist'],
   Casa:     ['Neyda', 'Casa'],

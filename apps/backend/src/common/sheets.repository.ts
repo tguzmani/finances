@@ -111,7 +111,7 @@ export class SheetsRepository {
   async applyNumberFormat(range: string, pattern: string): Promise<void> {
     const spreadsheetId = await this.getSpreadsheetId();
     const parsed = this.parseRange(range);
-    const sheetId = await this.getSheetId(parsed.sheetName);
+    const sheetId = await this.getSheetId(parsed.sheetName, spreadsheetId);
 
     await this.sheets.spreadsheets.batchUpdate({
       spreadsheetId,
@@ -139,12 +139,12 @@ export class SheetsRepository {
     });
   }
 
-  private async getSheetId(sheetName: string): Promise<number> {
-    const cached = this.sheetIdCache.get(sheetName);
+  async getSheetId(sheetName: string, spreadsheetId: string | undefined): Promise<number> {
+    const cacheKey = `${spreadsheetId}:${sheetName}`;
+    const cached = this.sheetIdCache.get(cacheKey);
     if (cached !== undefined) return cached;
 
-    const spreadsheetId = await this.getSpreadsheetId();
-    const meta = await this.sheets.spreadsheets.get({ spreadsheetId });
+    const meta = await this.sheets.spreadsheets.get({ spreadsheetId, fields: 'sheets(properties(sheetId,title))' });
     const sheet = meta.data.sheets?.find(
       (s) => s.properties?.title === sheetName,
     );
@@ -153,7 +153,7 @@ export class SheetsRepository {
       throw new Error(`Sheet "${sheetName}" not found in spreadsheet`);
     }
 
-    this.sheetIdCache.set(sheetName, sheet.properties.sheetId);
+    this.sheetIdCache.set(cacheKey, sheet.properties.sheetId);
     return sheet.properties.sheetId;
   }
 
