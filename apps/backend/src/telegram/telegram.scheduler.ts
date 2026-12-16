@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectBot } from 'nestjs-telegraf';
 import { Telegraf } from 'telegraf';
@@ -7,7 +7,7 @@ import { MercantilInsuranceService } from './accounts/mercantil-insurance.servic
 import { MonthlyPaymentsService } from './accounts/monthly-payments.service';
 
 @Injectable()
-export class TelegramScheduler {
+export class TelegramScheduler implements OnApplicationBootstrap {
   private readonly logger = new Logger(TelegramScheduler.name);
   private readonly chatId: string;
 
@@ -34,13 +34,18 @@ export class TelegramScheduler {
     }
   }
 
+  async onApplicationBootstrap() {
+    await this.recordMercantilInsurance();
+  }
+
   @Cron('0 9 16-31 * *', { timeZone: 'America/Caracas', waitForCompletion: true })
   async recordMercantilInsurance() {
     try {
-      const message = await this.mercantilInsurance.postDueInstallment(new Date());
-      if (!message) return;
-      this.logger.log(message);
-      if (this.chatId) await this.bot.telegram.sendMessage(this.chatId, message);
+      if (process.env.RENDER !== 'true' || process.env.IS_PULL_REQUEST === 'true' || !this.chatId) return;
+      await this.mercantilInsurance.postDueInstallment(new Date(), async (message) => {
+        await this.bot.telegram.sendMessage(this.chatId, message);
+        this.logger.log(message);
+      });
     } catch (error) {
       this.logger.error(`Could not record or announce the Mercantil insurance installment: ${error.message}`);
     }
